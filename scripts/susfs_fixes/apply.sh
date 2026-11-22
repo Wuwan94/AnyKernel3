@@ -692,25 +692,6 @@ if [[ -f fs/statfs.c ]] && grep -qF 'susfs_sus_kstat_spoof_vfs_statfs(' fs/statf
   sed -i '/^#endif \/\/ #ifndef KSU_SUSFS_DEF_H$/i struct inode;\nstruct kstatfs;\nextern int susfs_sus_kstat_spoof_vfs_statfs(struct inode *inode, struct kstatfs *buf, bool *is_fuse);' "$SUSFS_DEF_H"
 fi
 
-# 上游 susfs.c 直接调用 security_sb_statfs 却没有包含 linux/security.h，
-# 5.15+ 靠其他头文件间接带入，5.10 没有这条路径，clang -Werror 报隐式声明；缺失时补上
-if [[ -f fs/susfs.c ]] && grep -qF 'security_sb_statfs(' fs/susfs.c \
-  && ! grep -qF '#include <linux/security.h>' fs/susfs.c; then
-  echo "为 susfs.c 补充 linux/security.h 头文件"
-  sed -i '0,/^#include <linux\/fs.h>$/s//#include <linux\/fs.h>\n#include <linux\/security.h>/' fs/susfs.c
-fi
-
-# FinaSU 选用 SUSFS Inline hook 后端时，susfs.c 里的 susfs_switch_to_ksu_domain /
-# susfs_restore_creds 不再被调用，clang -Werror,-Wunused-function 会直接报错；标记为 __maybe_unused
-if [[ -f fs/susfs.c ]]; then
-  for FN in susfs_switch_to_ksu_domain susfs_restore_creds; do
-    if grep -qE "^static [^(]*\b${FN}\(" fs/susfs.c && ! grep -qE "^static __maybe_unused [^(]*\b${FN}\(" fs/susfs.c; then
-      sed -i -E "s/^static ([^(]*\b${FN}\()/static __maybe_unused \1/" fs/susfs.c
-      echo "fs/susfs.c: ${FN} 已标记 __maybe_unused"
-    fi
-  done
-fi
-
 # 在编译前报告 SUSFS 主补丁产生的冲突文件，上游自带的已提交 .rej 不计入
 mapfile -t SUSFS_REJ_FILES < <(list_untracked_rej)
 SUSFS_REJ_COUNT=${#SUSFS_REJ_FILES[@]}
